@@ -1,0 +1,53 @@
+name: Lexis
+options:
+  bundleIdPrefix: dev.chamika
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  Lexis:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - path: Resources/humanizer
+        type: folder
+        buildPhase: resources
+      - path: Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.chamika.Lexis
+        INFOPLIST_FILE: Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/Lexis.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+  LexisTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/LexisTests
+    dependencies:
+      - target: Lexis
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Lexis.app/Contents/MacOS/Lexis"
+schemes:
+  Lexis:
+    build:
+      targets:
+        Lexis: all
+        LexisTests: [test]
+    test:
+      targets:
+        - LexisTests
