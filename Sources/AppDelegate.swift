@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DebugSnapshot.installIfEnabled()
 
         let settings = SettingsStore.shared
-        if settings.apiKey.isEmpty && settings.baseURL == SettingsStore.defaultBaseURL {
+        if settings.apiKey.isEmpty && settings.baseURL == settings.provider.defaultBaseURL {
             showSettings()
         }
     }
