@@ -8,8 +8,8 @@ struct ChatMessage: Codable, Sendable, Equatable {
     static func user(_ content: String) -> ChatMessage { .init(role: "user", content: content) }
 }
 
-/// Anything that can turn a list of chat messages into a reply. `OpenAIClient` is the real one;
-/// tests inject a fake.
+/// Anything that can turn a list of chat messages into a reply. `OpenAIClient` and `AnthropicClient`
+/// are the real ones; tests inject a fake.
 protocol ChatCompleting: Sendable {
     func complete(model: String, messages: [ChatMessage], temperature: Double?) async throws -> String
 }
@@ -19,6 +19,8 @@ enum LexisError: LocalizedError, Equatable {
     case invalidBaseURL(String)
     case http(status: Int, message: String)
     case emptyResponse
+    case truncated
+    case refused(String?)
     case transport(String)
 
     var errorDescription: String? {
@@ -27,6 +29,8 @@ enum LexisError: LocalizedError, Equatable {
         case .invalidBaseURL(let s): return "Invalid API base URL: \(s)"
         case .http(let status, let message): return "API error \(status): \(message)"
         case .emptyResponse: return "The model returned an empty response."
+        case .truncated: return "The response hit the model's output limit, so it was cut off. Try a shorter selection."
+        case .refused(let why): return "The model declined this request" + (why.map { ": \($0)" } ?? ".")
         case .transport(let message): return message
         }
     }
@@ -48,18 +52,12 @@ struct OpenAIClient: ChatCompleting {
     }
 
     static func make(baseURLString: String, apiKey: String, session: URLSession = .shared) throws -> OpenAIClient {
-        let trimmed = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https", url.host != nil else {
-            throw LexisError.invalidBaseURL(trimmed)
-        }
-        return OpenAIClient(baseURL: url, apiKey: apiKey, session: session)
+        OpenAIClient(baseURL: try HTTPJSON.validatedBaseURL(baseURLString), apiKey: apiKey, session: session)
     }
 
     var endpoint: URL {
         // Accept base URLs with or without a trailing slash, and with the full path already given.
-        var s = baseURL.absoluteString
-        while s.hasSuffix("/") { s.removeLast() }
+        let s = HTTPJSON.trimmed(baseURL)
         if s.hasSuffix("/chat/completions") { return URL(string: s)! }
         return URL(string: s + "/chat/completions")!
     }
@@ -89,11 +87,6 @@ struct OpenAIClient: ChatCompleting {
         let choices: [Choice]
     }
 
-    struct ErrorBody: Decodable {
-        struct Err: Decodable { let message: String? }
-        let error: Err?
-    }
-
     func complete(model: String, messages: [ChatMessage], temperature: Double?) async throws -> String {
         do {
             return try await send(model: model, messages: messages, temperature: temperature)
@@ -113,31 +106,8 @@ struct OpenAIClient: ChatCompleting {
         }
         request.httpBody = try JSONEncoder().encode(RequestBody(model: model, messages: messages, temperature: temperature))
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            throw LexisError.transport(error.localizedDescription)
-        }
-
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let apiMessage = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error?.message
-            let fallback = String(data: data.prefix(500), encoding: .utf8) ?? ""
-            throw LexisError.http(status: status, message: apiMessage ?? (fallback.isEmpty ? HTTPURLResponse.localizedString(forStatusCode: status) : fallback))
-        }
-
-        let decoded: ResponseBody
-        do {
-            decoded = try JSONDecoder().decode(ResponseBody.self, from: data)
-        } catch {
-            throw LexisError.transport("Unexpected response from the API: \(error.localizedDescription)")
-        }
+        let data = try await HTTPJSON.send(request, session: session)
+        let decoded = try HTTPJSON.decode(ResponseBody.self, from: data)
         guard let content = decoded.choices.first?.message.content,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LexisError.emptyResponse

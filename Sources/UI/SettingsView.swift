@@ -8,10 +8,14 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("API (OpenAI-compatible)") {
-                TextField("Base URL", text: $settings.baseURL, prompt: Text(SettingsStore.defaultBaseURL))
-                SecureField("API key", text: $settings.apiKey, prompt: Text("sk-… (optional for local servers)"))
-                TextField("Proofread model", text: $settings.proofreadModel, prompt: Text(SettingsStore.defaultModel))
+            Section("API") {
+                Picker("Provider", selection: $settings.provider) {
+                    ForEach(APIProvider.allCases) { Text($0.displayName).tag($0) }
+                }
+                .onChange(of: settings.provider) { testStatus = nil }
+                TextField("Base URL", text: $settings.baseURL, prompt: Text(settings.provider.defaultBaseURL))
+                SecureField("API key", text: $settings.apiKey, prompt: Text(settings.provider.keyPrompt))
+                TextField("Proofread model", text: $settings.proofreadModel, prompt: Text(settings.provider.defaultModel))
                 TextField("Rewrite model", text: $settings.rewriteModel, prompt: Text("same as proofread"))
                 HStack {
                     Button(testing ? "Testing…" : "Test Connection") { test() }.disabled(testing)
@@ -19,7 +23,7 @@ struct SettingsView: View {
                         Text(testStatus).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
                     }
                 }
-                Text("Works with OpenAI, OpenRouter, Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1) and similar.")
+                Text(settings.provider.help)
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Replace in place") {
